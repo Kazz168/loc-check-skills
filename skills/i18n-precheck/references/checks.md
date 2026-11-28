@@ -1,6 +1,6 @@
 # Check catalog
 
-Each check: **why it matters for Japanese**, **what to look for** (grep patterns; use `rg` if available, `grep -rn` otherwise), **what is not a hit**, **severity**, **smallest fix**.
+Each check: **why it matters**, **what to look for** (grep patterns; use `rg` if available, `grep -rn` otherwise), **what is not a hit**, **severity**, **smallest fix**. Apply these together with the Source notes and active Target traits in `references/languages.md`.
 
 Scan only files that can carry user-facing text: `*.cs *.cpp *.h *.gd *.ts *.tsx *.js *.jsx *.lua *.py *.csv *.tsv *.json *.po *.resx *.xml *.yaml *.yml *.ini *.md`. Skip `node_modules`, `Library`, `Temp`, `Intermediate`, `Saved`, `Binaries`, `.git`, `*.meta`, generated code, and third-party packages (say which ones you skipped).
 
@@ -8,10 +8,10 @@ Contents:
 
 1. String concatenation with variables (Blocker)
 2. Unnamed positional format arguments (Blocker)
-3. Hand-rolled plurals and counters (Blocker)
+3. Plurals, gender, counters, and particles (Blocker)
 4. Hardcoded user-facing strings (High)
-5. Locale fonts (Medium)
-6. Line breaking (Medium)
+5. Locale fonts and glyph coverage (Medium / High)
+6. Line breaking and source layout assumptions (Medium)
 7. Encoding (Info / Medium)
 8. Things a human must check (not gradable)
 
@@ -21,7 +21,7 @@ String table columns, reference docs, length limits in the table, and the variab
 
 ## 1. String concatenation with variables
 
-**Why.** Japanese word order differs from English. `"You are stunned by " + attacker` cannot become a correct Japanese sentence, because in Japanese the attacker's name comes first and the verb comes last. The translator sees two fragments and cannot reorder them.
+**Why.** Word order differs across languages (e.g., SVO in English vs. SOV in Japanese and Korean). `"You are stunned by " + attacker` or `attacker + "にスタンされた"` splits a sentence into fragments that translators in other languages cannot reorder.
 
 **Look for** user-facing string literals joined to variables or other strings:
 
@@ -43,7 +43,7 @@ rg -n 'String\.Concat\(|string\.Concat\(' -g '*.cs' .
 
 ## 2. Unnamed positional format arguments
 
-**Why.** `%s sold %d %s to %s` fixes the order of the arguments. A Japanese sentence needs a different order, and the translator cannot change it. Numbered arguments (`{0}`, `%1$s`) can be reordered, so they are acceptable; named arguments are better because the translator can also tell what each slot is.
+**Why.** `%s sold %d %s to %s` fixes the order of the arguments. Target languages often require a different order, and the translator cannot change it. Numbered arguments (`{0}`, `%1$s`) can be reordered, so they are acceptable; named arguments are better because the translator can also tell what each slot is.
 
 **Look for:**
 
@@ -64,29 +64,31 @@ rg -n 'tring\.Format\(' -g '*.cs' .
 
 **Smallest fix:** named placeholders (`{Protagonist} sold {Count} {Item} to {Merchant}`) and keep the sentence in the string table, not in code. C# interpolation (`$"..."`) evaluates at compile time and cannot be translated; move the sentence into the table and format at runtime.
 
-## 3. Hand-rolled plurals and counters
+## 3. Plurals, gender, counters, and particles
 
-**Why.** English has two plural forms. Arabic has six. Japanese has one form for nouns but attaches a **counter** to the noun (3 swords is "剣 3 本", not "剣 3 個"). Code that builds `count + " item" + (count == 1 ? "" : "s")` cannot be translated into either language. CLDR plural rules (used by ICU, Unity Localization Smart Format, and Unreal `FText::Format` with `{Count}|plural(...)`) handle this if the string table carries the noun, not the code.
+**Why.** Languages differ in how counts, nouns, and grammatical gender interact (see `references/languages.md` for `plural-gender` and `counters-particles`). Hand-rolled English plurals (`count == 1 ? "" : "s"`) break multi-category languages and counter languages; Japanese-source code often omits plural/gender plumbing altogether because Japanese nouns do not inflect.
 
 **Look for:**
 
 ```
+# Hand-rolled English plurals
 rg -n '== ?1 ?\? ?"[^"]*" ?: ?"[^"]*s"' -g '*.{cs,cpp,h,ts,js,gd,py}' .
 rg -n '"s" ?:|\? ?"" ?: ?"s"|"(s)"' -g '*.{cs,cpp,h,ts,js,gd,py}' .
 rg -n '(count|num|n|qty|amount)\w*\s*\+\s*"' -i -g '*.{cs,cpp,h,ts,js,gd,py}' .
 ```
+Also check whether formatted count/item strings in `source: ja` projects use a CLDR plural/gender API (Unity Smart Format `{count:plural:...}`, Unreal `{Count}|plural(...)` / `|gender(...)`, Godot `tr_n()`, ICU MessageFormat / `ngettext`) when `plural-gender` is active.
 
-**Not a hit:** plural handled by a message-format library, or numbers shown without a noun (a bare counter in a HUD).
+**Not a hit:** plural handled by a message-format library, or bare numbers shown without a noun (a numeric counter in a HUD).
 
-**Severity:** Blocker if the sentence is built in code. (Whether the string table carries counter and plural metadata for countable items is checked by `lockit-check`.)
+**Severity:** Blocker if the sentence is built in code or lacks plural/gender support required by active target traits. (Metadata for counters, plurals, and gender in the string table is checked by `lockit-check`.)
 
-**Smallest fix:** put the whole sentence with named placeholders in the table and let the plural rules (CLDR) pick the form. The counter word for each countable item belongs in the variables sheet (`lockit-check`, check 5).
+**Smallest fix:** put the whole sentence with named placeholders in the table and route counts/gender through CLDR message-format rules. Record noun-specific counters, plurals, or gender in the variables sheet (`lockit-check`, check 5).
 
 ## 4. Hardcoded user-facing strings
 
-**Why.** Text that lives in code never reaches the string table, so it never reaches the translator. It ships in English or gets patched at the last minute without context.
+**Why.** Text that lives in code never reaches the string table, so it never reaches the translator. It ships untranslated or gets patched at the last minute without context.
 
-**Look for** string literals passed to UI text setters:
+**Look for** string literals passed to UI text setters (and for `source: ja`, also run the Japanese-character literal grep in `references/languages.md`):
 
 ```
 # Unity
@@ -108,62 +110,65 @@ rg -n '>[A-Z][a-z]+[^<]{4,}<' -g '*.{tsx,jsx,html,vue}' .
 
 **Smallest fix:** move the literal into the string table under a key and load it through the engine's localization API.
 
-## 5. Locale fonts
+## 5. Locale fonts and glyph coverage
 
-**Why.** A font without Japanese glyphs shows boxes ("tofu"). A single pan-CJK font shows Chinese-style glyph shapes to Japanese players for characters like 直, 骨, 令, 角, 刃, which reads as "slightly off". Each locale needs its own font or a fallback chain that puts the right font first.
+**Why.** Missing glyphs render boxes ("tofu"). Even when glyphs exist, a single shared font can show wrong regional shapes (e.g., Chinese vs. Japanese CJK forms) or miss accented Latin (`é`, `ü`, `ß`, `ñ`) and Cyrillic characters. See `references/languages.md` for the active target traits (`no-space-cjk`, `text-expansion`, `rtl`).
 
 **Look for:**
 
 Unity (TextMeshPro):
 ```
 rg -l 'TMP_FontAsset|fallbackFontAssetTable' -g '*.asset' -g '*.cs' .
-rg -n 'Noto ?Sans ?CJK|NotoSansJP|NotoSansCJKjp' -g '*.asset' -g '*.cs' -g '*.json' .
+rg -n 'Noto ?Sans|FontAsset' -g '*.asset' -g '*.cs' -g '*.json' .
 ```
-Check whether font assets are per-locale (an Asset Table keyed by locale) or one global font with fallbacks. Check that the JP font is listed before SC/TC/KR in any fallback chain used for Japanese.
+Check whether font assets are per-locale (an Asset Table keyed by locale) or one global font with fallbacks, and verify fallback order and glyph coverage for every target locale.
 
 Unreal:
 ```
 rg -n 'CompositeFont|DefaultFontFallback|SubTypefaces|Cultures' -g '*.cpp' -g '*.h' -g '*.ini' .
 ```
-Check `DefaultGame.ini` / `DefaultEngine.ini` for `[Internationalization]` and the composite font's sub-typeface for `ja`.
+Check `DefaultGame.ini` / `DefaultEngine.ini` for `[Internationalization]` and composite font sub-typefaces per target culture.
 
-Godot: theme font resources and `FontFile` fallbacks; check for a JP font file in the project.
+Godot: theme font resources and `FontFile` / `FontVariation` fallbacks; verify font files cover all target scripts.
 
-Web: `font-family` stacks and `:lang(ja)` rules.
+Web: `font-family` stacks and `:lang(...)` rules.
 
-**Also:** is the font's license file present (Noto is OFL; some Japanese fonts are not free for games)?
+**Also:** check whether font license files are present (Noto is OFL; many commercial fonts restrict game embedding).
 
-**Severity:** Medium (High if no CJK font at all and Japanese is planned).
+**Severity:** Medium (High if a required target script has no font coverage at all).
 
-**Smallest fix:** add Noto Sans CJK JP (or Noto Sans JP) as the Japanese font, selected per locale, before any other CJK font in the chain.
+**Smallest fix:** assign locale-specific fonts (or locale-ordered fallback chains) covering all target scripts, such as Noto Sans / Noto Sans CJK per target locale.
 
-## 6. Line breaking
+## 6. Line breaking and source layout assumptions
 
-**Why.** Most engines break lines at the last space before the edge. Japanese has no spaces between words, so the default either never breaks (one long line that overflows) or breaks between any two characters (leaving 。 or 、 at the start of a line, which is wrong). Three workable options: (a) support zero-width space (U+200B) and ask the translator to insert them at good break points; (b) set strict character limits per element and check them; (c) switch the text component to a line-breaking mode that follows Unicode rules (UAX #14 / ICU). Whichever is chosen, tell the translator, because it changes how they write.
+**Why.** Line-breaking rules differ sharply by script (see `references/languages.md`):
+- For `no-space-cjk` targets: space-only wrapping overflows, and naive character wrapping leaves punctuation (`。`, `、`, `」`) at the start of a line.
+- For `text-expansion` targets: character-level wrapping (`ARBITRARY` / `break-all`) splits words mid-word, and hard `\n` breaks or full-width spacing from a Japanese source ruin Latin layout.
+- For `source: ja`: also check vertical text, ruby/furigana markup, and character-count-based truncation or typewriter timing.
 
 **Look for:**
 
-Unity: `TMP_Text.enableWordWrapping`, `overflowMode`, `textWrappingMode`; whether any text asset or code inserts `​`; TMP's Kinsoku settings (`TMP_Settings` line-breaking rules: leading/following characters).
+Unity: `TMP_Text.enableWordWrapping`, `overflowMode`, `textWrappingMode`, `maxVisibleCharacters`; TMP's Kinsoku settings (`TMP_Settings` line-breaking rules); U+200B usage.
 ```
-rg -n 'enableWordWrapping|textWrappingMode|overflowMode|u200[Bb]|\\u200B' -g '*.cs' -g '*.asset' .
+rg -n 'enableWordWrapping|textWrappingMode|overflowMode|maxVisibleCharacters|u200[Bb]|\\u200B' -g '*.cs' -g '*.asset' .
 ```
-Unreal: `AutoWrapText`, `WrappingPolicy`, `ULineBreakIterator`, `bWrapWithInvalidatedCharacters`; ICU line breaking is available when the culture is set.
+Unreal: `AutoWrapText`, `WrappingPolicy`, `ULineBreakIterator`, `bWrapWithInvalidatedCharacters`; ICU line breaking when culture is set.
 ```
 rg -n 'AutoWrapText|WrappingPolicy|WrapTextAt|LineBreakIterator' -g '*.cpp' -g '*.h' .
 ```
-Godot: `autowrap_mode` (use `WORD_SMART` or `ARBITRARY` for CJK), `TextServer` line-breaking flags.
+Godot: `autowrap_mode` (`WORD` vs `WORD_SMART` vs `ARBITRARY`), `TextServer` line-breaking flags, `layout_direction` (for `rtl`).
 
-Web: `word-break`, `overflow-wrap`, `line-break: strict`.
+Web: `word-break`, `overflow-wrap`, `line-break`, `writing-mode`, `dir`.
 
-**Also:** are any UI text boxes fixed width with a hard character cap? (Whether the string table records a `max_length` per string is checked by `lockit-check`, check 3.)
+**Also:** are any UI text boxes fixed width with a hard character cap? (Whether the string table records `max_length` is checked by `lockit-check`, check 3.)
 
 **Severity:** Medium.
 
-**Smallest fix:** decide between (a), (b), (c) above and write the decision in the lockit so the translator knows how to write.
+**Smallest fix:** use locale-appropriate line breaking (ICU/UAX #14 with kinsoku for CJK; word-boundary wrap for Latin/Cyrillic), remove hard `\n` breaks from source dialogue where boxes can wrap, and document the wrapping rule in the lockit.
 
 ## 7. Encoding
 
-**Why.** A string table saved as Shift_JIS, or a CSV opened and re-saved by a spreadsheet as non-UTF-8, silently turns Japanese into "ã‚¢ã‚¤ãƒ†ãƒ". BOM handling differs across tools.
+**Why.** A string table saved as Shift_JIS, Windows-1252, or re-saved by a spreadsheet as non-UTF-8 silently corrupts non-ASCII text ("ã‚¢ã‚¤ãƒ†ãƒ" or broken diacritics). BOM handling differs across tools.
 
 **Look for:** run `file` on string tables, or check for a BOM and non-UTF-8 bytes:
 ```
@@ -178,12 +183,13 @@ Check the engine's importer: Unity Localization CSV import expects UTF-8; Unreal
 
 ## 8. Things a human must check
 
-List these in the report as "not checked by this skill":
+List these in the report as "not checked by this skill" (tailor to active traits):
 
 - Text baked into textures, sprites, or video (logos, signs, buttons drawn as images).
-- Fixed-width UI elements that will clip when Japanese glyphs are wider than Latin.
+- Fixed-width UI elements that will clip under text expansion (`text-expansion`) or wide CJK glyphs (`no-space-cjk`).
 - Voice lines and lip-sync constraints.
 - Date, number, and currency formatting per locale.
-- Sorting of lists that will contain Japanese (collation).
-- Whether input fields accept IME composition (Japanese text entry).
+- Locale-aware sorting of lists (collation).
+- Input fields: IME composition (`no-space-cjk` / `ko`) or BiDi text entry (`rtl`).
+- UI mirroring and directional icons (`rtl`).
 - Tone, humor, and cultural references in the source text: that is the translator's job, but flagging lines with `notes` in the table helps.

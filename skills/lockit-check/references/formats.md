@@ -19,6 +19,9 @@ What each format can carry, and where speaker, listener, scene, and notes go if 
 
 A column that exists but is empty on most dialogue rows counts as missing. Report the fill rate for `speaker` and `listener` on dialogue rows (rows whose key or file marks them as dialogue rather than UI).
 
-## Readings for names
+## Readings and official spellings for names
 
-A glossary column with the decided reading of each proper noun reduces katakana variation, especially for names whose written form omits short vowels. Treat it as Info: it is helpful, not a requirement, and the reading is the team's decision, not the translator's.
+- **`en -> ja`:** A glossary column with the decided reading of each proper noun reduces katakana variation, especially for names whose written form omits short vowels.
+- **`ja -> overseas`:** A glossary column with the official romanization/English spelling and any kanji meaning or wordplay note tells translators whether to transliterate or localize the name.
+
+Treat this as Info: it is helpful, not a requirement, and the reading or official spelling is the team's decision, not the translator's.

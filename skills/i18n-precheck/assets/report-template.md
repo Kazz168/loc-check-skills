@@ -2,6 +2,7 @@
 
 Project: `<repo or folder name>`
 Engine: `<Unity 2022 / Unreal 5.4 / Godot 4 / web / other>`
+Direction: `<source>` -> `<targets>` (Active traits: `<e.g. text-expansion, plural-gender, no-space-cjk>`)
 Scanned: `<date>` · `<N>` source files · Skipped: `<dirs / packages>`
 Localization API in use: `<Unity Localization / FText / tr() / gettext / none>`
 Raw grep hits: `<n>`, of which `<m>` player-facing (the rest: logging, key building, editor code)
@@ -26,15 +27,15 @@ Agent: `<local | cloud-hosted>` (project files were read, nothing was uploaded b
 
 ### 1. String concatenation with variables — Blocker
 
-| Location | Snippet | Why it matters for Japanese | Smallest fix |
+| Location | Snippet | Why it matters | Smallest fix |
 |---|---|---|---|
-| `path:line` | `"..." + var` | word order differs; fragments cannot be reordered | one named-placeholder string in the table |
+| `path:line` | `"..." + var` | word order differs across languages; fragments cannot be reordered | one named-placeholder string in the table |
 
 ### 2. Unnamed positional format arguments — Blocker / Info
 
 ...
 
-### 3. Hand-rolled plurals and counters
+### 3. Plurals, gender, counters, and particles
 
 ...
 
@@ -42,11 +43,11 @@ Agent: `<local | cloud-hosted>` (project files were read, nothing was uploaded b
 
 ...
 
-### 5. Locale fonts — Medium
+### 5. Locale fonts & glyph coverage — Medium
 
 ...
 
-### 6. Line breaking — Medium
+### 6. Line breaking & source layout assumptions — Medium
 
 ...
 
@@ -59,11 +60,11 @@ Agent: `<local | cloud-hosted>` (project files were read, nothing was uploaded b
 - String tables, dialogue data, and reference docs: run `lockit-check`
 
 - Text baked into textures or video
-- Fixed-width UI elements
-- Voice lines
-- Date / number / currency formatting
-- Sorting with Japanese entries
-- IME input in text fields
+- Fixed-width UI elements (expansion or wide-glyph clipping)
+- Voice lines and lip-sync constraints
+- Date / number / currency formatting per locale
+- Locale-aware sorting (collation)
+- Input fields (IME composition for CJK, or BiDi/RTL input if applicable)
 
 ## Rerun without this skill
 
